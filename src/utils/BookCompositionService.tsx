@@ -1,5 +1,5 @@
 import type {Book} from "../types/Book.ts";
-import {isFavorite} from "../services/favoritesApi.ts";
+import {getFavorites, isFavorite} from "../services/favoritesApi.ts";
 import {getBookById} from "../services/googleBooksApi.ts";
 
 interface ComposedBookData extends Book {
@@ -53,6 +53,24 @@ class BookCompositionService {
         this.cache = {};
     }
 
+    async preloadBooks(books: Book[]): Promise<void> {
+        const bookIds = books.map(book => book.id).filter(id => !this.isCacheValid(id));
+        if (bookIds.length === 0) return;
+
+        try {
+            const favorites = await getFavorites();
+            const favoritesIds = new Set(favorites.map(book => book.id));
+            books.forEach(book => {
+                if (!this.isCacheValid(book.id)) {
+                    const composedData = this.composedBookData(book, favoritesIds.has(book.id));
+                    this.cache[book.id] = {data: composedData, timestamp: Date.now()};
+                }
+            })
+        } catch (error) {
+            console.warn('[BookCompositionService] Error preloading books:', error);
+        }
+    }
+
     updateFavoriteStatus(bookId: string, isFavoriteStatus: boolean): void {
         if (this.cache[bookId]) {
             this.cache[bookId].data.isFavorite = isFavoriteStatus;
@@ -72,7 +90,7 @@ class BookCompositionService {
         try {
             return await isFavorite(bookId);
         } catch (error) {
-            console.error('Error checking favorite status:', error);
+            console.error('[BookCompositionService] Error checking favorite status:', error);
             return false;
         }
     }
@@ -85,5 +103,16 @@ class BookCompositionService {
             lastUpdated: new Date().toLocaleString()
         }
     }
-
 }
+
+export const bookCompositionService = new BookCompositionService();
+
+export const getComposedBookData = (bookId: string) => bookCompositionService.getComposedBookData(bookId);
+
+export const updateBookFavoriteStatus = (bookId: string, isFavoriteStatus: boolean) => bookCompositionService.updateFavoriteStatus(bookId, isFavoriteStatus);
+
+export const preloadBooksData = (books: Book[]) => bookCompositionService.preloadBooks(books);
+
+export const invalidateBookCache = (bookId: string) => bookCompositionService.invalidBook(bookId);
+
+export type {ComposedBookData};
